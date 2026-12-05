@@ -1,4 +1,4 @@
-import { compareInvestment, stressSeries } from './series-plan.mjs';
+import { compareInvestment, stressSeries, contingencyPlans, findBreakingSwaps } from './series-plan.mjs';
 import { roles, budgetExample as scenario } from './fixture.mjs';
 
 const el = id => document.getElementById(id);
@@ -63,7 +63,51 @@ const stressExample = {
 };
 const shortlist = input => roles.flatMap(role => (Array.isArray(input.bench?.[role]) ?
   input.bench[role].filter(name=>typeof name==='string' && !input.burned.includes(name) && !input.pools[role].includes(name) && input.pools[role].length<8) : []).map(name=>({role,name})));
-function renderStress(request, add) {
+function renderSwaps(request, plan, bundle, add, report, source) {
+  if (!request.swaps?.length) return;
+  const pools=Object.fromEntries(roles.map(r=>[r,[...request.next.pools[r],...bundle.filter(c=>c.role===r).map(c=>c.name)]]));
+  const trials=findBreakingSwaps({...request,next:{...request.next,pools},plan});
+  const panel=add('section',''); panel.className='series-decision';
+  add('h3','Find the breaking draft',panel); report.push('', 'Find the breaking draft');
+  const scope='Fixed plan: '+plan.label+'. Checks only the supplied one-pick substitutions against the baseline opponent.';
+  add('p',scope,panel);report.push(scope);
+  for (const trial of trials) {
+    const result=trial.invalid ?? (trial.breaks.length ? trial.breaks.map(r=>r.label+' breaks ('+r.blockedRoles.map(roleName).join(', ')+')').join('; ') : 'No newly uncovered must-cover threat.');
+    const line=trial.out+' → '+trial.incoming+': '+result;
+    add('p',line,panel); report.push(line);
+    if (trial.breaks?.length) {
+      const roster='Breaking opponent lineup: '+trial.picks.join(', ');
+      add('p',roster,panel);report.push(roster);
+      const planIndex=request.plans.findIndex(p=>p.label.trim()===plan.label);
+      const existing=request.extraBranches ?? [];
+      const key=picks=>JSON.stringify([...picks].map(n=>n.normalize('NFKC').toLowerCase()).sort());
+      if (existing.some(b=>(b.planIndex===undefined||b.planIndex===planIndex)&&key(b.picks)===key(trial.picks))) {
+        add('p','Already included for this plan.',panel);
+      } else if (existing.length<2 && planIndex>=0) {
+        const button=add('button','Add '+trial.incoming+' response and compare',panel);
+        button.type='button';
+        button.onclick=()=>{
+          let label='Counterpick: '+trial.incoming;
+          if (label.length>44) label=label.slice(0,44);
+          const used=new Set(existing.map(b=>b.label.toLowerCase()));
+          const base=label;
+          for(let i=2;used.has(label.toLowerCase());i++) label=base+' '+i;
+          const updated={...request,slots:existing.length ? request.slots : bundle.length,
+            extraBranches:[...existing,{label,picks:trial.picks,planIndex}]};
+          if (show(updated,source)) {
+            fillEditor(updated,source);
+            const result=region.querySelector('h3');
+            result.tabIndex=-1;
+            result.focus();
+          }
+        };
+      } else {
+        add('p','The response list is full. Edit or remove a response to test this roster.',panel);
+      }
+    }
+  }
+}
+function renderStress(request, add, source) {
   const branches=[{label:'Baseline opponent',picks:request.opponentPicks},...request.extraBranches];
   const candidates=shortlist(request.next);
   const {best,options}=stressSeries({...request,branches,candidates});
@@ -96,6 +140,7 @@ function renderStress(request, add) {
     const alternative=options.find(p=>p.bundle.length===slots);
     if (alternative) shown.add(alternative);
   }
+  for (const plan of request.plans) shown.add(options.find(p=>p.label===plan.label.trim()));
   for (const p of shown) {
     const card=add('article','',grid);
     const summary=title(p)+': '+p.robust+'/'+total+' across all lineups';
@@ -112,6 +157,38 @@ function renderStress(request, add) {
       }
     }
   }
+  const contingencies=best.filter(p=>p.bundle.length);
+  if (contingencies.length) {
+    const panel=add('section',''); panel.className='series-decision';
+    add('h3','If a rehearsal is canceled',panel);
+    add('p','Keep the Game 4 plan and the other rehearsal. Try reallocating only the canceled slot.',panel);
+    report.push('', 'If a rehearsal is canceled');
+    const pairName=p=>p.name+' '+roleName(p.role);
+    for (const plan of contingencies) {
+      const group=add('details','',panel);
+      add('summary',title(plan),group);
+      report.push(title(plan));
+      for (const outcome of contingencyPlans(plan,options)) {
+        const status=pairName(outcome.lost)+' canceled: '+(outcome.replacement ?
+          'Rehearse '+pairName(outcome.replacement)+' instead.' : 'No better replacement on the entered shortlist.')+
+          ' '+(essential ? outcome.best.priority+'/'+essential+' must-cover threats and ' : '')+
+          outcome.best.robust+'/'+total+' total threats covered across assigned responses.';
+        add('p',status,group); report.push(status);
+        if (outcome.missing.length) {
+          const gaps='Uncovered must-cover cases: '+outcome.missing.join('; ');
+          add('p',gaps,group);report.push(gaps);
+        }
+        if (outcome.replacement) {
+          for (const b of outcome.best.results) for (const r of b.rows) {
+            if (!r.priority || !r.lineup) continue;
+            const proof=b.label+' / '+r.label+': '+roles.map(role=>roleName(role)+': '+r.lineup[role]).join(' · ');
+            add('p',proof,group);report.push(proof);
+          }
+        }
+      }
+    }
+  }
+  renderSwaps(request,{label:winner.label,picks:winner.picks},winner.bundle,add,report,source);
   return report;
 }
 
@@ -128,7 +205,7 @@ function show(request, source) {
     if (request.extraBranches?.length) {
       const provenance=source==='synthetic'?'Synthetic example':source==='saved'?'Saved series setup':'Coach-entered comparison';
       add('p',provenance+' · Opponent lineup stress test');
-      text=[provenance,...renderStress(request,add)];
+      text=[provenance,...renderStress(request,add,source)];
     } else {
     const {options:plans,best} = compareInvestment(request);
     const title = plan=>plan.label + (plan.investment ? ' + rehearse '+plan.investment.name+' ('+roleName(plan.investment.role)+')' : '');
@@ -181,6 +258,7 @@ function show(request, source) {
         text.push(summary, ...(proof ? [proof] : []));
       }
     }
+    renderSwaps(request,{label:winner.label,picks:winner.picks},winner.investment?[winner.investment]:[],add,text,source);
     }
     const save=add('button','Save series setup JSON');
     save.type='button';
@@ -217,6 +295,7 @@ el('series-import').addEventListener('change',async event=>{
     // Version 1 is the two-plan editor format; reject unsupported forms before rendering.
     if (request.plans?.length!==2 || request.cases?.some(c=>c.label?.includes('|') || c.label?.startsWith('!'))) throw Error('This setup cannot be opened in the two-plan editor.');
     if (request.extraBranches != null && (!Array.isArray(request.extraBranches) || request.extraBranches.some(b=>typeof b?.label!=='string'||b.label.includes('|')))) throw Error('Invalid opponent branches.');
+    if (request.swaps != null && (!Array.isArray(request.swaps)||request.swaps.some(s=>typeof s?.out!=='string'||typeof s?.incoming!=='string'||s.out.includes('|')||s.incoming.includes('|')))) throw Error('Invalid opponent substitutions.');
     const provenance=source==='synthetic'?'synthetic':'saved';
     if (show(request,provenance)) fillEditor(request,provenance);
   } catch(error) {
@@ -236,6 +315,7 @@ function fillEditor(request,source) {
     el('series-response-picks-'+i).value=branch?.picks.join(', ') ?? '';
     el('series-response-scope-'+i).value=String(branch?.planIndex ?? '');
   }
+  el('series-swaps').value=(request.swaps ?? []).map(s=>s.out+' | '+s.incoming).join('\n');
   el('series-slots').value=String(request.slots ?? 0);
   setBackups(next,request.investment);
   describeInputs();
@@ -246,6 +326,12 @@ function loadExample() {
 el('series-example').addEventListener('click',loadExample);
 el('series-stress-example').addEventListener('click',()=>{
   if (show(stressExample,'synthetic')) fillEditor(stressExample,'synthetic');
+});
+el('series-discover-example').addEventListener('click',()=>{
+  const discovery={...example,next:stressExample.next,cases:stressExample.cases,swaps:[
+    {out:'Darius',incoming:'Kennen'},{out:'Darius',incoming:'Sett'},
+  ]};
+  if (show(discovery,'synthetic')) fillEditor(discovery,'synthetic');
 });
 el('series-form').addEventListener('submit',event=>{
   event.preventDefault();
@@ -268,7 +354,16 @@ el('series-form').addEventListener('submit',event=>{
     const scope=el('series-response-scope-'+i).value;
     if (label || raw) extraBranches.push({label,picks:raw.split(',').map(s=>s.trim()),...(scope===''?{}:{planIndex:Number(scope)})});
   }
-  show({next,extraBranches,slots:Number(el('series-slots').value),plans:[{label:el('series-name-a').value.trim(),picks:picks('series-a')},{label:el('series-name-b').value.trim(),picks:picks('series-b')}],opponentPicks:picks('series-opp'),cases,investment:el('series-backup').value === '' ? null : backups[Number(el('series-backup').value)]},activeSource==='applied'?'coach':activeSource);
+  const swaps=[];
+  for (const line of el('series-swaps').value.split('\n').filter(s=>s.trim())) {
+    const fields=line.split('|').map(s=>s.trim());
+    if (fields.length!==2) {
+      el('series-error').textContent='Use one | per opponent substitution. Previous result unchanged.';
+      return;
+    }
+    swaps.push({out:fields[0],incoming:fields[1]});
+  }
+  show({next,extraBranches,swaps,slots:Number(el('series-slots').value),plans:[{label:el('series-name-a').value.trim(),picks:picks('series-a')},{label:el('series-name-b').value.trim(),picks:picks('series-b')}],opponentPicks:picks('series-opp'),cases,investment:el('series-backup').value === '' ? null : backups[Number(el('series-backup').value)]},activeSource==='applied'?'coach':activeSource);
 });
 for (let i=0;i<2;i++) {
   const group=document.createElement('div');

@@ -176,3 +176,41 @@ export function stressSeries({next, plans, branches, cases, candidates, slots}) 
   options.sort(rank);
   return {best:options.filter(option=>rank(options[0],option)===0),options};
 }
+
+/** Hold Game 4 fixed. Retain the rehearsals still available and reallocate
+ * only the canceled slot; never spend more than the original bundle. */
+export function contingencyPlans(selected, options) {
+  const has=(bundle,pair)=>bundle.some(p=>p.role===pair.role&&p.name===pair.name);
+  return selected.bundle.map(lost=>{
+    const retained=selected.bundle.filter(pair=>pair!==lost);
+    const legal=options.filter(p=>p.label===selected.label && !has(p.bundle,lost) &&
+      p.bundle.length<=selected.bundle.length && retained.every(pair=>has(p.bundle,pair)));
+    const remaining=legal.find(p=>p.bundle.length===retained.length);
+    const best=legal[0];
+    const missing=(plan)=>plan.results.flatMap(b=>b.rows.filter(r=>r.priority&&!r.lineup).map(r=>b.label+' / '+r.label));
+    return {lost,remaining,best,missing:missing(best),replacement:best.bundle.find(pair=>!has(retained,pair))};
+  });
+}
+
+/** Exhaustively test the supplied one-pick changes against one fixed plan.
+ * A counterexample must newly break a named threat relative to baseline. */
+export function findBreakingSwaps({next, plan, opponentPicks, cases, swaps}) {
+  const input={next,plans:[plan],opponentPicks,cases};
+  const [baseline]=compareDeclared(input);
+  const name=normalizer();
+  const known=opponentPicks.map(name);
+  const locked=new Set([...known,...next.burned.map(name),...plan.picks.map(name)]);
+  const seen=new Set();
+  return bounded(swaps,1,4,'Opponent substitutions').map(s=>{
+    const out=name(s.out), incoming=name(s.incoming);
+    const at=known.indexOf(out);
+    if (at<0) throw Error(out+' is not in the baseline opponent roster.');
+    const key=JSON.stringify([out,incoming]);
+    if (seen.has(key)) throw Error('Opponent substitutions must be distinct.');
+    seen.add(key);
+    if (locked.has(incoming)) return {out,incoming,invalid:'Already picked in this roster, our plan or an earlier game.'};
+    const picks=[...known];picks[at]=incoming;
+    const [trial]=compareDeclared({...input,opponentPicks:picks});
+    return {out,incoming,picks,breaks:trial.rows.filter((row,i)=>row.priority && baseline.rows[i].lineup && !row.lineup)};
+  });
+}

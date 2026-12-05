@@ -95,6 +95,7 @@
       <p>Compare two Game 4 drafts against the same Game 5 threats. Both teams’ Game 4 picks carry forward as locks; bans do not. Start with the editable synthetic example, or use your applied drill pools and earlier locks.</p>
       <button type="button" class="secondary" id="series-example">Show the synthetic Game 4 → 5 example</button>
       <button type="button" class="secondary" id="series-stress-example">Test two opponent lineups</button>
+      <button type="button" class="secondary" id="series-discover-example">Find a breaking opponent pick</button>
       <label for="series-import">Replay a saved series setup</label><input id="series-import" type="file" accept=".json,application/json">
       <form id="series-form">
         <details id="series-edit"><summary>Edit plans and threats</summary>
@@ -115,6 +116,8 @@
           <label for="series-slots">Practice slots when testing multiple lineups</label>
           <select id="series-slots"><option value="0">0 slots</option><option value="1">1 slot</option><option value="2">2 slots</option></select>
           <p>Multi-lineup search uses the applied rehearsal shortlist (up to four pairings), not the single investment above.</p>
+          <label for="series-swaps">Find counterpicks (optional): baseline pick | substitute, one per line, up to four</label>
+          <textarea id="series-swaps" rows="2" maxlength="400"></textarea>
           <p id="series-input-source"></p>
           <button type="button" class="secondary" id="series-use-applied">Use applied drill pools</button>
           <button type="submit">Compare Game 4 plans</button>
