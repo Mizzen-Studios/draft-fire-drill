@@ -16,7 +16,6 @@
 
 **JetBrains:** JetBrains Junie CLI implemented the Draft Insurance feature. See the [workflow case study and verification](AI_SHOWCASE.md).
 
-Private working material: [submission package](docs/submission/README.md) · [research](RULES.md) · [decision](PANEL.md).
 
 ### Backup rehearsal
 
