@@ -6,6 +6,7 @@
   <meta name="description" content="Rehearse a League of Legends Fearless Draft recovery before the next game.">
   <title>Draft Fire Drill</title>
   <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./series-ui.mjs"></script>
   <script type="module" src="./app.mjs"></script>
 </head>
 <body>
@@ -13,7 +14,7 @@
   <header class="mast"><div class="shell mast-inner"><span class="wordmark"><span aria-hidden="true">↳</span> Draft Fire Drill</span><button type="button" class="secondary" id="theme" aria-pressed="false">Dark mode</button></div></header>
   <main class="app-shell">
     <noscript>This drill needs JavaScript to compute lineups locally.</noscript>
-    <nav class="drill-nav" aria-label="Drill sections"><a href="#board-heading">Draft board</a><a href="#rehearsal">Backup rehearsal</a><a href="#budget-heading">Practice budget</a><a href="#inputs">Inputs</a><a href="#portable-heading">Drill files</a></nav>
+    <nav class="drill-nav" aria-label="Drill sections"><a href="#board-heading">Draft board</a><a href="#rehearsal">Backup rehearsal</a><a href="#budget-heading">Practice budget</a><a href="#series-heading">Series planner</a><a href="#inputs">Inputs</a><a href="#portable-heading">Drill files</a></nav>
     <section class="hero" id="decision">
       <div><p class="kicker" id="scenario"></p><h1 id="headline">Rehearse the surprise ban.</h1><p id="summary" aria-live="polite"></p><a href="#rehearsal" id="rehearsal-link">Find the one backup worth rehearsing ↓</a></div>
       <div class="actions"><button type="button" id="surprise">Apply surprise ban</button><button type="button" class="secondary" id="clear-ban" hidden>Clear current exclusion</button><button type="button" class="secondary" id="reset">Reset drill</button></div>
@@ -88,6 +89,39 @@
         <div><label for="open-drill">Open drill JSON (replaces the current drill)</label><input type="file" id="open-drill" accept=".json,application/json"></div>
       </div>
       <p id="file-status" role="status"></p>
+    </section>
+    <section class="insurance" aria-labelledby="series-heading">
+      <h2 id="series-heading">Series planner</h2>
+      <p>Compare two Game 4 drafts against the same Game 5 threats. Both teams’ Game 4 picks carry forward as locks; bans do not. Start with the editable synthetic example, or use your applied drill pools and earlier locks.</p>
+      <button type="button" class="secondary" id="series-example">Show the synthetic Game 4 → 5 example</button>
+      <button type="button" class="secondary" id="series-stress-example">Test two opponent lineups</button>
+      <label for="series-import">Replay a saved series setup</label><input id="series-import" type="file" accept=".json,application/json">
+      <form id="series-form">
+        <details id="series-edit"><summary>Edit plans and threats</summary>
+          <p>List five picks per lineup in Top, Jungle, Mid, Bot, Support order. Declare already-legal Game 4 lineups; the tool does not validate draft order or role suitability.</p>
+          <label for="series-name-a">First plan name</label><input id="series-name-a" maxlength="48">
+          <label for="series-a">First plan picks</label><input id="series-a" maxlength="255">
+          <label for="series-name-b">Second plan name</label><input id="series-name-b" maxlength="48">
+          <label for="series-b">Second plan picks</label><input id="series-b" maxlength="255">
+          <label for="series-opp">Opponent Game 4 picks (baseline)</label><input id="series-opp" maxlength="255">
+          <label for="series-threats">Game 5 threats: label | exclusions, one per line. Start with ! to mark a must-cover threat.</label>
+          <textarea id="series-threats" rows="3" maxlength="1000"></textarea>
+          <label for="series-backup">Optional Game 5 practice investment (one slot)</label><select id="series-backup"><option value="">No investment</option></select>
+          <fieldset class="series-responses">
+            <legend>Extra opponent responses (optional)</legend>
+            <p>Apply each response to both plans or just one. Each roster needs five comma-separated picks.</p>
+            <div id="series-responses"></div>
+          </fieldset>
+          <label for="series-slots">Practice slots when testing multiple lineups</label>
+          <select id="series-slots"><option value="0">0 slots</option><option value="1">1 slot</option><option value="2">2 slots</option></select>
+          <p>Multi-lineup search uses the applied rehearsal shortlist (up to four pairings), not the single investment above.</p>
+          <p id="series-input-source"></p>
+          <button type="button" class="secondary" id="series-use-applied">Use applied drill pools</button>
+          <button type="submit">Compare Game 4 plans</button>
+        </details>
+      </form>
+      <p id="series-error" role="status"></p>
+      <div id="series-result"></div>
     </section>
     <footer><strong>Practice fixture, not match data.</strong> Uses prior-game picks from both teams plus one current exclusion; checks five unique picks against coach-entered role pools. Not a live pick/ban simulator, patch recommendation or team-strength model. No connection to Riot Games or Cloud9.</footer>
   </main>

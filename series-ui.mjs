@@ -1,0 +1,287 @@
+import { compareInvestment, stressSeries } from './series-plan.mjs';
+import { roles, budgetExample as scenario } from './fixture.mjs';
+
+const el = id => document.getElementById(id);
+const roleName = role => role === 'bot' ? 'Bot carry' : role.charAt(0).toUpperCase() + role.slice(1);
+const region = el('series-result');
+let next = { ...scenario, opponentBan:null };
+let backups = [];
+let activeSource = 'applied';
+const origin = el('series-input-source');
+function setBackups(input, selected) {
+  const bench=input.bench ?? {};
+  const select = el('series-backup');
+  backups = roles.flatMap(role => (Array.isArray(bench[role]) ? bench[role].filter(name=>typeof name==='string') : [])
+    .filter(name => !input.burned.includes(name) && !input.pools[role].includes(name) && input.pools[role].length < 8)
+    .map(name=>({role,name})));
+  if (selected && !backups.some(b=>b.role===selected.role && b.name===selected.name)) backups.push(selected);
+  select.replaceChildren(new Option('No investment',''), ...backups.map(({role,name}, i)=>new Option(name+' · '+roleName(role),String(i))));
+  if (selected) select.value=String(backups.findIndex(b=>b.role===selected.role && b.name===selected.name));
+}
+let applied = next;
+function useApplied() {
+  next = applied;
+  activeSource = 'applied';
+  setBackups(next);
+  describeInputs();
+  if (region.childNodes.length) el('series-error').textContent = 'Using applied drill inputs. Compare to refresh the previous result.';
+}
+function describeInputs() {
+  origin.textContent = (activeSource==='synthetic' ? 'Synthetic example' : activeSource==='saved' ? 'Saved Game 5 inputs' : 'Applied drill inputs') +
+    ' · Earlier locks: ' + (next.burned.join(', ') || 'none') +
+    ' · ' + roles.map(r=>roleName(r)+': '+next.pools[r].join(', ')).join('; ');
+}
+document.addEventListener('drill-applied', ({detail}) => {
+  applied = detail;
+  if (activeSource === 'applied') useApplied();
+});
+el('series-use-applied').addEventListener('click',useApplied);
+const example = {
+  next: { ...scenario, pools:{...scenario.pools,top:['Gwen','Kennen']}, opponentBan:null },
+  plans: [
+    {label:'Plan A',picks:['Gragas','Udyr','Vex','Jhin','Thresh']},
+    {label:'Plan B',picks:['Sett','Udyr','Vex','Jhin','Thresh']},
+  ],
+  opponentPicks:['Darius','Karthus','Anivia','Draven','Milio'],
+  investment:{role:'jungle',name:'Nocturne'},
+  cases:[
+    {label:'Top pinch',names:['Gwen','Nocturne']},
+    {label:'Jungle pinch',priority:true,names:['Gragas','Kennen']},
+  ],
+};
+const stressExample = {
+  ...example,
+  plans:example.plans.map((p,i)=>({...p,label:i===0?'Spend Gragas in Game 4':'Keep Gragas for Game 5'})),
+  next:{...example.next,bench:{top:['Gnar'],jungle:['Nocturne']}},
+  extraBranches:[
+    {label:'Opponent picks Sett',picks:['Sett',...example.opponentPicks.slice(1)],planIndex:0},
+    {label:'Opponent picks Kennen',picks:['Kennen',...example.opponentPicks.slice(1)],planIndex:1},
+  ],
+  slots:2,
+  cases:example.cases.map(c=>({...c, priority:true})),
+  investment:null,
+};
+const shortlist = input => roles.flatMap(role => (Array.isArray(input.bench?.[role]) ?
+  input.bench[role].filter(name=>typeof name==='string' && !input.burned.includes(name) && !input.pools[role].includes(name) && input.pools[role].length<8) : []).map(name=>({role,name})));
+function renderStress(request, add) {
+  const branches=[{label:'Baseline opponent',picks:request.opponentPicks},...request.extraBranches];
+  const candidates=shortlist(request.next);
+  const {best,options}=stressSeries({...request,branches,candidates});
+  const title = p => p.label + (p.bundle.length ? ' + '+p.bundle.map(c=>c.name+' '+roleName(c.role)).join(' and ') : ' · no practice');
+  const total=request.cases.length;
+  const essential=request.cases.filter(c=>c.priority).length;
+  const winner=best[0];
+  const scope = b => b.planIndex===undefined ? 'both plans' : request.plans[b.planIndex].label;
+  const report=['Opponent branches: '+branches.map(b=>b.label+' ('+scope(b)+') ['+b.picks.join(', ')+']').join('; '),
+    'Game 5 pools: '+roles.map(r=>roleName(r)+': '+request.next.pools[r].join(', ')).join('; '),
+    'Earlier locks: '+request.next.burned.join(', '),
+    'Search shortlist: '+(candidates.map(c=>c.name+' '+roleName(c.role)).join(', ')||'none')];
+  const panel=add('header',''); panel.className='series-decision';
+  const heading=winner.robust===0 ? 'No threat survives every opponent lineup' :
+    best.length>1 ? best.length+' plans tied for best tested coverage' : 'Best tested: '+title(winner);
+  const coverage=winner.robust+'/'+total+' threats covered in every opponent lineup · '+winner.total+'/'+(total*winner.results.length)+' branch–threat combinations';
+  add('h3',heading,panel);
+  add('p',coverage,panel);
+  report.push(heading,coverage);
+  if (essential) {
+    const status=winner.priority+'/'+essential+' must-cover threats survive every lineup.';
+    add('p',status,panel); report.push(status);
+  }
+  add('p','Tests each plan against its assigned responses only. Unequal scenario sets are not equally strong evidence.',panel);
+  add('p','Synthetic or coach-authored assumptions, not opponent probabilities or a Game 4 strength rating.',panel);
+  const grid=add('div',''); grid.className='series-grid';
+  const shown=new Set(best);
+  // Keep the strongest alternative at each lower budget visible as a counterfactual.
+  for (let slots=0;slots<winner.bundle.length;slots++) {
+    const alternative=options.find(p=>p.bundle.length===slots);
+    if (alternative) shown.add(alternative);
+  }
+  for (const p of shown) {
+    const card=add('article','',grid);
+    const summary=title(p)+': '+p.robust+'/'+total+' across all lineups';
+    add('h3',summary,card); report.push('',summary,'Our Game 4 picks: '+p.picks.join(', '));
+    for (const branch of p.results) {
+      const group=add('details','',card);
+      const name=branch.label+': '+branch.covered+'/'+total+' threats';
+      add('summary',name,group); report.push(name);
+      for (const [i,row] of branch.rows.entries()) {
+        const denied=request.cases[i].names.join(', ') || 'none';
+        const proof=row.lineup ? roles.map(r=>roleName(r)+': '+row.lineup[r]).join(' · ') : 'Stranded: '+row.blockedRoles.map(roleName).join(', ');
+        const block=row.label+(row.priority?' (must cover)':'')+' ['+denied+'] — '+proof;
+        add('p',block,group); report.push(block);
+      }
+    }
+  }
+  return report;
+}
+
+function show(request, source) {
+  const fragment = document.createDocumentFragment();
+  const add = (tag,text,parent=fragment) => {
+    const n = document.createElement(tag);
+    n.textContent = text;
+    parent.append(n);
+    return n;
+  };
+  try {
+    let text;
+    if (request.extraBranches?.length) {
+      const provenance=source==='synthetic'?'Synthetic example':source==='saved'?'Saved series setup':'Coach-entered comparison';
+      add('p',provenance+' · Opponent lineup stress test');
+      text=[provenance,...renderStress(request,add)];
+    } else {
+    const {options:plans,best} = compareInvestment(request);
+    const title = plan=>plan.label + (plan.investment ? ' + rehearse '+plan.investment.name+' ('+roleName(plan.investment.role)+')' : '');
+    const priorities = request.cases.filter(c=>c.priority).length;
+    const winner = best[0];
+    const call = winner.covered === 0 ? 'No tested plan covers a threat' :
+      best.length === 1 ? 'Best tested for Game 5: '+title(winner) : 'Tied on tested coverage: '+best.map(title).join(' / ');
+    const evidence = winner.covered+'/'+winner.rows.length+' tested threats covered' +
+      (priorities ? ' · '+winner.priorityCovered+'/'+priorities+' must-cover threats' : '');
+    text = [source === 'synthetic' ? 'Synthetic example' : source === 'saved' ? 'Saved series setup' : 'Coach-entered comparison',
+      'Earlier locks included in this setup: ' + (request.next.burned.join(', ') || 'none'),
+      'Shared Game 4 opponent picks: ' + request.opponentPicks.join(', '),
+      'Game 5 role pools: ' + roles.map(r => roleName(r) + ': ' + request.next.pools[r].join(', ')).join('; '),
+      'Game 5 threats: ' + request.cases.map(c=>c.label+(c.priority ? ' (must cover)' : '')+' ['+(c.names.join(', ') || 'none')+']').join('; ')];
+    add('p', text[0] + ' · Same Game 5 scenarios for both plans. Coverage is not win probability.');
+    const decision = add('header','');
+    decision.className='series-decision';
+    add('h3',call,decision);
+    add('p',evidence,decision);
+    if (winner.priorityCovered < priorities) add('p','No tested option covers every must-cover threat.',decision);
+    add('p','Ranks must-cover threats first, then total coverage, then fewer practice slots. Does not rate Game 4 strength.',decision);
+    text.splice(1,0,call,evidence);
+    const grid = add('div','');
+    grid.className='series-grid';
+    for (const plan of plans) {
+      const card = add('article','',grid);
+      const heading = title(plan) + ': ' + plan.covered + '/' + plan.rows.length + ' covered';
+      add('h3',heading,card);
+      const locks = 'Game 4 picks carried forward: ' + plan.picks.join(', ');
+      add('p',locks,card);
+      text.push('',heading,locks);
+      const proofPanel = add('details','',card);
+      add('summary','Game 5 threats and exact lineups',proofPanel);
+      const list = add('ul','',proofPanel);
+      const added = plan.investment?.name;
+      const spentBy = added && (plan.picks.some(n=>n.toLowerCase()===added.toLowerCase()) ? 'this Game 4 plan' : request.opponentPicks.some(n=>n.toLowerCase()===added.toLowerCase()) ? 'the Game 4 opponent' : null);
+      if (spentBy) {
+        const warning = added + ' is already locked by ' + spentBy + '; this practice slot cannot help.';
+        add('p',warning,card);
+        text.push(warning);
+      }
+      for (const [i,row] of plan.rows.entries()) {
+        const denied = request.cases[i].names;
+        const summary = row.label + (row.priority ? ' (must cover)' : '') + ': ' + (row.lineup ? row.legalCount + ' legal lineups' : 'stranded — ' + row.blockedRoles.map(roleName).join(', '));
+        const proof = row.lineup ? roles.map(r=>roleName(r) + ': ' + row.lineup[r]).join(' · ') : '';
+        const item = add('li','',list);
+        add('strong',summary,item);
+        if (denied.length) add('div','Tested exclusions: ' + denied.join(', '),item);
+        if (proof) add('div',proof,item);
+        text.push(summary, ...(proof ? [proof] : []));
+      }
+    }
+    }
+    const save=add('button','Save series setup JSON');
+    save.type='button';
+    save.className='secondary';
+    save.onclick=()=>download(JSON.stringify({kind:'draft-fire-drill-series',version:1,source,request},null,2),'draft-fire-drill-series.json','application/json');
+    const button=add('button','Download series comparison');
+    button.type='button';
+    button.onclick=()=>download(text.join('\n'),'draft-fire-drill-series.txt','text/plain');
+    region.replaceChildren(fragment);
+    el('series-error').textContent = '';
+    return true;
+  } catch(e) {
+    el('series-error').textContent=e.message + ' Previous result unchanged.';
+    return false;
+  }
+}
+function download(content,filename,type) {
+  const url=URL.createObjectURL(new Blob([content],{type}));
+  const a=document.createElement('a');
+  a.href=url;
+  a.download=filename;
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+el('series-import').addEventListener('change',async event=>{
+  const file=event.target.files[0];
+  event.target.value='';
+  if (!file) return;
+  try {
+    if (file.size > 16000) throw Error('Series file is too large.');
+    const {kind,version,request,source}=JSON.parse(await file.text());
+    if (kind!=='draft-fire-drill-series'||version!==1||!request) throw Error('Choose a Series Planner version 1 file.');
+    if (request.investment && (!roles.includes(request.investment.role)||typeof request.investment.name!=='string')) throw Error('Invalid investment.');
+    // Version 1 is the two-plan editor format; reject unsupported forms before rendering.
+    if (request.plans?.length!==2 || request.cases?.some(c=>c.label?.includes('|') || c.label?.startsWith('!'))) throw Error('This setup cannot be opened in the two-plan editor.');
+    if (request.extraBranches != null && (!Array.isArray(request.extraBranches) || request.extraBranches.some(b=>typeof b?.label!=='string'||b.label.includes('|')))) throw Error('Invalid opponent branches.');
+    const provenance=source==='synthetic'?'synthetic':'saved';
+    if (show(request,provenance)) fillEditor(request,provenance);
+  } catch(error) {
+    el('series-error').textContent=error.message + ' Previous result unchanged.';
+  }
+});
+function fillEditor(request,source) {
+  next=request.next;
+  el('series-name-a').value=request.plans[0].label;
+  el('series-name-b').value=request.plans[1].label;
+  activeSource=source;
+  for (const [id,picks] of [['series-a',request.plans[0].picks],['series-b',request.plans[1].picks],['series-opp',request.opponentPicks]]) el(id).value=picks.join(', ');
+  el('series-threats').value=request.cases.map(c=>(c.priority?'! ':'')+c.label+' | '+c.names.join(', ')).join('\n');
+  for (let i=0;i<2;i++) {
+    const branch=request.extraBranches?.[i];
+    el('series-response-name-'+i).value=branch?.label ?? '';
+    el('series-response-picks-'+i).value=branch?.picks.join(', ') ?? '';
+    el('series-response-scope-'+i).value=String(branch?.planIndex ?? '');
+  }
+  el('series-slots').value=String(request.slots ?? 0);
+  setBackups(next,request.investment);
+  describeInputs();
+}
+function loadExample() {
+  if (show(example,'synthetic')) fillEditor(example,'synthetic');
+}
+el('series-example').addEventListener('click',loadExample);
+el('series-stress-example').addEventListener('click',()=>{
+  if (show(stressExample,'synthetic')) fillEditor(stressExample,'synthetic');
+});
+el('series-form').addEventListener('submit',event=>{
+  event.preventDefault();
+  const picks=id=>el(id).value.split(',').map(s=>s.trim());
+  const cases=[];
+  for(const line of el('series-threats').value.split('\n').filter(s=>s.trim())) {
+    const fields=line.split('|');
+    if(fields.length!==2) {
+      el('series-error').textContent='Use one | separator per threat. Previous result unchanged.';
+      return;
+    }
+    const raw=fields[0].trim();
+    cases.push({label:raw.replace(/^!\s*/,''),priority:raw.startsWith('!'),names:fields[1].trim()?fields[1].split(',').map(s=>s.trim()):[]});
+  }
+  if (!cases.length) cases.push({label:'No new exclusion',names:[]});
+  const extraBranches=[];
+  for (let i=0;i<2;i++) {
+    const label=el('series-response-name-'+i).value.trim();
+    const raw=el('series-response-picks-'+i).value.trim();
+    const scope=el('series-response-scope-'+i).value;
+    if (label || raw) extraBranches.push({label,picks:raw.split(',').map(s=>s.trim()),...(scope===''?{}:{planIndex:Number(scope)})});
+  }
+  show({next,extraBranches,slots:Number(el('series-slots').value),plans:[{label:el('series-name-a').value.trim(),picks:picks('series-a')},{label:el('series-name-b').value.trim(),picks:picks('series-b')}],opponentPicks:picks('series-opp'),cases,investment:el('series-backup').value === '' ? null : backups[Number(el('series-backup').value)]},activeSource==='applied'?'coach':activeSource);
+});
+for (let i=0;i<2;i++) {
+  const group=document.createElement('div');
+  const fields=[['name','Response name',48],['picks','Opponent picks',255],['scope','Applies to']];
+  for (const [key,title,max] of fields) {
+    const label=document.createElement('label');
+    const input=document.createElement(key==='scope'?'select':'input');
+    input.id=label.htmlFor='series-response-'+key+'-'+i;
+    label.textContent='Response '+(i+1)+' · '+title;
+    if (max) input.maxLength=max;
+    else input.append(new Option('Both plans',''),new Option('First plan','0'),new Option('Second plan','1'));
+    group.append(label,input);
+  }
+  el('series-responses').append(group);
+}
+loadExample();

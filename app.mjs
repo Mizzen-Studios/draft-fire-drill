@@ -420,6 +420,7 @@ function apply(next) {
   el('clear-ban').hidden = !input.opponentBan;
   renderRehearsal();
   renderBudget();
+  if (typeof CustomEvent !== 'undefined') document.dispatchEvent?.(new CustomEvent('drill-applied', {detail: structuredClone(input)}));
 }
 el('clear-ban').addEventListener('click', () => {
   apply({ ...input, opponentBan: null });
