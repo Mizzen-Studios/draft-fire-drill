@@ -1,0 +1,18 @@
+{
+  "kind": "draft-fire-drill",
+  "version": 1,
+  "pools": {
+    "top": ["Gwen", "Gragas"],
+    "jungle": ["Gragas", "Sejuani"],
+    "mid": ["Viktor", "Aurora"],
+    "bot": ["Miss Fortune", "Caitlyn"],
+    "support": ["Neeko", "Lulu"]
+  },
+  "burned": ["Sejuani"],
+  "opponentBan": null,
+  "bench": {
+    "top": ["Kennen"],
+    "jungle": [],
+    "mid": ["Orianna"]
+  }
+}
