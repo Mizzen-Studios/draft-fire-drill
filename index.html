@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Rehearse a League of Legends Fearless Draft recovery before the next game.">
+  <title>Draft Fire Drill</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <a class="skip" href="#decision">Skip to decision</a>
+  <header class="mast"><div class="shell mast-inner"><span class="wordmark"><span aria-hidden="true">↳</span> Draft Fire Drill</span><button type="button" class="secondary" id="theme" aria-pressed="false">Dark mode</button></div></header>
+  <main class="app-shell">
+    <noscript>This drill needs JavaScript to compute lineups locally.</noscript>
+    <nav class="drill-nav" aria-label="Drill sections"><a href="#board-heading">Draft board</a><a href="#rehearsal">Backup rehearsal</a><a href="#budget-heading">Practice budget</a><a href="#inputs">Inputs</a><a href="#portable-heading">Drill files</a></nav>
+    <section class="hero" id="decision">
+      <div><p class="kicker" id="scenario"></p><h1 id="headline">Rehearse the surprise ban.</h1><p id="summary" aria-live="polite"></p><a href="#rehearsal" id="rehearsal-link">Find the one backup worth rehearsing ↓</a></div>
+      <div class="actions"><button type="button" id="surprise">Apply surprise ban</button><button type="button" class="secondary" id="clear-ban" hidden>Clear current exclusion</button><button type="button" class="secondary" id="reset">Reset drill</button></div>
+    </section>
+    <section class="board" aria-labelledby="board-heading">
+      <div class="board-title"><div><h2 id="board-heading">Your draft board</h2><p>Compare the original call with a five-role fallback.</p></div><span class="badge" id="option-count"></span></div>
+      <div class="issues" id="issues"></div>
+      <p class="reason" id="reason" hidden></p>
+      <div class="compare" role="table" aria-label="Original and fallback lineups"><div class="cols" role="row"><span role="columnheader">Role</span><span role="columnheader">Original plan</span><span role="columnheader">Proposed fallback</span></div><div id="lineup" role="rowgroup"></div></div>
+      <div class="board-foot">
+        <div><label for="alternative">Fallback to review</label><select id="alternative"></select></div>
+        <button id="export" type="button">Download coach brief</button>
+      </div>
+    </section>
+    <section class="insurance" aria-labelledby="insurance-heading">
+      <h2 id="insurance-heading">Draft Insurance</h2>
+      <p>Rehearse each original pick being banned separately. Prior-game picks remain unavailable; these hypothetical bans do not change your draft board.</p>
+      <div id="insurance-results" aria-live="polite"></div>
+    </section>
+    <section class="insurance rehearsal" id="rehearsal" aria-label="Backup rehearsal">
+      <div class="workbench"><aside class="shortlist"><h3>Backup shortlist</h3>
+      <fieldset id="backup-choice" hidden><legend>Backup to inspect</legend><div id="backup-select"></div><div id="backup-notes"></div></fieldset>
+      <details id="edit-bench" class="rehearsal-proof">
+        <summary>Change rehearsal shortlist</summary>
+        <form id="bench-form">
+          <p>Enter up to two backups per role, separated by commas.</p>
+          <div class="fields" id="bench-fields"></div>
+          <p id="bench-error" class="error" role="alert"></p>
+          <button type="submit">Compare backups</button>
+        </form>
+      </details>
+      </aside><div class="analysis-panel"><p id="backup-status" class="sr-only" role="status"></p>
+      <div id="rehearsal-result"><button type="button" class="secondary" id="export-rehearsal" hidden>Download rehearsal card</button></div>
+      </div></div>
+    </section>
+    <section class="insurance" aria-labelledby="budget-heading">
+      <h2 id="budget-heading">Practice budget</h2>
+      <p>Find which combination of shortlisted backups is worth a limited number of practice slots. One champion–role pairing costs one slot.</p>
+      <div class="actions budget-controls">
+        <div><label for="budget-slots">Practice slots</label><select id="budget-slots"><option value="1">At most 1</option><option value="2" selected>At most 2</option><option value="3">At most 3</option></select></div>
+        <div><label for="budget-scope">Stress test</label><select id="budget-scope"><option value="single">Five single exclusions</option><option value="paired" selected>Singles and pairs (15 cases)</option></select></div>
+      </div>
+      <button type="button" class="secondary" id="budget-example">Load two-slot example (replaces current drill)</button>
+      <button type="button" class="secondary" id="budget-priority-example">Load priority example (replaces current drill)</button>
+      <details id="budget-threats-editor">
+        <summary>Set coach priority threats</summary>
+        <form id="budget-threats-form">
+          <label for="budget-threats">One per line: label | one to three comma-separated exclusions</label>
+          <textarea id="budget-threats" maxlength="1450" rows="3" placeholder="Top pinch | Gwen, Nocturne"></textarea>
+          <p id="budget-threat-error" role="status"></p>
+          <button type="submit" class="secondary">Apply priority threats</button>
+        </form>
+      </details>
+      <div id="budget-result"></div>
+    </section>
+    <details class="configure" id="inputs">
+      <summary>Edit drill inputs and assumptions</summary>
+      <form id="settings">
+        <p>Order each pool from most to least preferred. Separate names with commas. First listed is the original plan for each role after applying edits.</p>
+        <div class="fields" id="fields"></div>
+        <label for="burned">Picked by either team in earlier games (not prior-game bans)</label><textarea id="burned" rows="2"></textarea>
+        <label for="ban">Current opponent ban or unavailable champion (optional)</label><input id="ban">
+        <p class="error" id="error" role="alert"></p>
+        <button type="submit" class="secondary">Apply inputs</button>
+      </form>
+    </details>
+    <section class="insurance" aria-labelledby="portable-heading">
+      <h2 id="portable-heading">Save or replay a drill</h2>
+      <p>Save the applied pools, exclusions and rehearsal shortlist as a local JSON file. Nothing is uploaded. Share the file only with people who should see those inputs.</p>
+      <div class="actions portable">
+        <button type="button" class="secondary" id="save-drill">Save drill JSON</button>
+        <div><label for="open-drill">Open drill JSON (replaces the current drill)</label><input type="file" id="open-drill" accept=".json,application/json"></div>
+      </div>
+      <p id="file-status" role="status"></p>
+    </section>
+    <footer><strong>Practice fixture, not match data.</strong> Uses prior-game picks from both teams plus one current exclusion; checks five unique picks against coach-entered role pools. Not a live pick/ban simulator, patch recommendation or team-strength model. No connection to Riot Games or Cloud9.</footer>
+  </main>
+</body>
+</html>
