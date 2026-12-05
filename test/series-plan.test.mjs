@@ -106,7 +106,7 @@ test('series identifies a must-cover rescue and avoids an unnecessary slot', asy
 });
 
 test('robust series finds the smallest bundle that survives the unexpected opponent lineup',async()=>{
-  const {stressSeries}=await import('../public/series-plan.mjs');
+  const {stressSeries,contingencyPlans,findBreakingSwaps}=await import('../public/series-plan.mjs');
   const {budgetExample}=await import('../public/fixture.mjs');
   const input={
     next:{...budgetExample,pools:{...budgetExample.pools,top:['Gwen','Kennen']}},
@@ -124,6 +124,12 @@ test('robust series finds the smallest bundle that survives the unexpected oppon
     ],
     candidates:[{role:'top',name:'Gnar'},{role:'jungle',name:'Nocturne'}], slots:2,
   };
+  const next={...input.next,pools:{...input.next.pools,jungle:['Gragas','Sejuani','Nocturne']}};
+  const found=findBreakingSwaps({next,plan:input.plans[1],opponentPicks:input.branches[0].picks,
+    cases:input.cases,swaps:[{out:'Darius',incoming:'Kennen'},{out:'Darius',incoming:'Sett'}]});
+  assert.deepEqual(found[0].breaks.map(r=>[r.label,r.blockedRoles]),[['Top pinch',['top']]]);
+  assert.equal(found[0].picks[0],'Kennen');
+  assert.match(found[1].invalid,/Already picked/);
   const original=structuredClone(input);
   const result=stressSeries(input);
   assert.equal(result.best.length,1);
@@ -132,6 +138,15 @@ test('robust series finds the smallest bundle that survives the unexpected oppon
   assert.deepEqual(best.bundle,input.candidates);
   assert.deepEqual(best.results.map(b=>b.rows.map(r=>r.legalCount)),[[16,16],[8,16]]);
   assert.equal(best.results[1].rows[0].lineup.top,'Gnar');
+  const gaps=contingencyPlans(best,result.options);
+  assert.deepEqual(gaps.map(x=>x.missing),[['Kennen / Top pinch'],['Darius / Jungle pinch','Kennen / Jungle pinch']]);
+  assert.ok(gaps.every(x=>!x.replacement && x.best.bundle.length===1));
+  const withReserve=stressSeries({...input,candidates:[...input.candidates,{role:'top',name:'Ornn'}]});
+  const gnar=withReserve.best.find(p=>p.bundle.some(c=>c.name==='Gnar'));
+  const repair=contingencyPlans(gnar,withReserve.options)[0];
+  assert.equal(repair.replacement.name,'Ornn');
+  assert.equal(repair.best.priority,2);
+  assert.equal(repair.best.results[1].rows[0].lineup.top,'Ornn');
   const one=result.options.find(p=>p.label==='Keep Gragas' && p.bundle.length===1 && p.bundle[0].name==='Nocturne');
   assert.deepEqual(one.results.map(b=>b.covered),[2,1]);
   assert.equal(stressSeries({...input,slots:1}).best[0].priority,1);
