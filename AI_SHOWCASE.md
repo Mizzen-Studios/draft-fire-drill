@@ -15,6 +15,7 @@ Junie added the solver export `scanBans`, wired Draft Insurance into the browser
 > All 12 tests passed with no failures.
 
 Full log SHA-256: `6460e78726d7d8fb5d68d09043ce86f9a199d0ef851b996934fd0e7d96358494`. The raw log remains outside Git.
+The [sanitized source-only implementation patch](docs/evidence/junie-draft-insurance.patch) preserves the actual integrated diff without private repository history or raw tool logs. The later Practice Budget and Series Planner are separate work.
 
 ## How we checked it
 

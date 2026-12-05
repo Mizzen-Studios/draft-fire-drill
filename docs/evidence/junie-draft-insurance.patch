@@ -1,0 +1,277 @@
+diff --git a/public/app.mjs b/public/app.mjs
+index be88565..0b9f950 100644
+--- a/public/app.mjs
++++ b/public/app.mjs
+@@ -1,4 +1,4 @@
+-import { solve } from './engine.mjs';
++import { scanBans, solve } from './engine.mjs';
+ import { roles, scenario, surprise, demoName } from './fixture.mjs';
+
+ const el = id => document.getElementById(id);
+@@ -103,13 +103,40 @@ function render() {
+   el('alternative').disabled = !entry;
+   el('export').disabled = !entry;
+ }
++function renderInsurance(insurance) {
++  const container = el('insurance-results');
++  container.replaceChildren();
++  if (!insurance.available) {
++    const message = document.createElement('p');
++    message.textContent = insurance.reason === 'current-exclusion'
++      ? 'Draft Insurance is unavailable while a current exclusion is active. Clear it to scan hypothetical bans.'
++      : 'Draft Insurance is unavailable because the original lineup is invalid. Resolve the original lineup conflicts first.';
++    container.append(message);
++    return;
++  }
++  const list = document.createElement('ul');
++  list.className = 'insurance-list';
++  for (const { role, champion, legalCount, blockedRoles } of insurance.results) {
++    const item = document.createElement('li');
++    const heading = document.createElement('strong');
++    heading.textContent = title(role) + ': ' + champion + ' banned';
++    const detail = document.createElement('span');
++    detail.textContent = legalCount.toLocaleString('en-GB') + (legalCount === 1 ? ' complete lineup remains.' : ' complete lineups remain.') +
++      (legalCount === 0 ? ' Stranded roles: ' + blockedRoles.map(title).join(', ') + '.' : '');
++    item.append(heading, detail);
++    list.append(item);
++  }
++  container.append(list);
++}
+ function apply(next) {
+   const solved = solve(next);
++  const insurance = scanBans(next);
+   input = next;
+   result = solved;
+   selected = 0;
+   populate();
+   render();
++  renderInsurance(insurance);
+ }
+ el('surprise').addEventListener('click', () => apply({ ...input, opponentBan: surprise }));
+ el('reset').addEventListener('click', () => { custom = false; apply(state()); });
+diff --git a/public/engine.mjs b/public/engine.mjs
+index 187d1fc..b0e4588 100644
+--- a/public/engine.mjs
++++ b/public/engine.mjs
+@@ -115,3 +115,24 @@ export function solve({ pools, burned, opponentBan, preferred }) {
+
+   return { preferredIssues, options, blockedRoles, legalCount };
+ }
++
++/**
++ * Scan independent hypothetical bans of the original preferred picks.
++ * A real opponent ban or an invalid original lineup makes the scan unavailable.
++ */
++export function scanBans(input) {
++  const original = solve(input);
++  if (input.opponentBan !== null) {
++    return { available: false, reason: "current-exclusion", results: [] };
++  }
++  if (original.preferredIssues.length) {
++    return { available: false, reason: "invalid-original", results: [] };
++  }
++
++  const results = ROLES.map(role => {
++    const champion = input.preferred[role];
++    const { legalCount, blockedRoles } = solve({ ...input, opponentBan: champion });
++    return { role, champion, legalCount, blockedRoles };
++  });
++  return { available: true, reason: null, results };
++}
+diff --git a/public/index.html b/public/index.html
+index e6a96f0..5380ee7 100644
+--- a/public/index.html
++++ b/public/index.html
+@@ -27,6 +27,11 @@
+         <button id="export" type="button">Download coach brief</button>
+       </div>
+     </section>
++    <section class="insurance" aria-labelledby="insurance-heading">
++      <h2 id="insurance-heading">Draft Insurance</h2>
++      <p>Rehearse each original pick being banned separately. Prior-game picks remain unavailable; these hypothetical bans do not change your draft board.</p>
++      <div id="insurance-results" aria-live="polite"></div>
++    </section>
+     <details class="configure">
+       <summary>Edit drill inputs and assumptions</summary>
+       <form id="settings">
+diff --git a/public/styles.css b/public/styles.css
+index 41a2387..82a7b0b 100644
+--- a/public/styles.css
++++ b/public/styles.css
+@@ -3,3 +3,4 @@
+ @media(max-width:760px){.hero{align-items:start;flex-direction:column;padding-top:24px}.board-title,.board-foot{align-items:start;flex-wrap:wrap}.cols,.row{padding-inline:12px;gap:7px}.row{font-size:.92rem}}@media(max-width:380px){.mast .badge{display:none}}
+ .reason{margin:0;padding:10px 20px;background:#e7f6f6;color:#124b55;border-top:1px solid #c4e2e3;font-weight:680}
+ .board-foot>div{min-width:0}.board-foot select{width:min(100%,520px)}
++.insurance{margin:20px 0;padding:20px;background:#fff;border:1px solid var(--line);border-radius:12px}.insurance h2{margin:0}.insurance p{margin:8px 0}.insurance-list{list-style:none;padding:0;margin:16px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px}.insurance-list li{min-width:0;padding:12px;background:var(--paper);border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}.insurance-list strong,.insurance-list span{display:block}.insurance-list span{margin-top:4px;color:var(--muted)}
+diff --git a/test/insurance-ui.test.mjs b/test/insurance-ui.test.mjs
+new file mode 100644
+index 0000000..e2d6366
+--- /dev/null
++++ b/test/insurance-ui.test.mjs
+@@ -0,0 +1,76 @@
++import assert from 'node:assert/strict';
++import test from 'node:test';
++import { roles, scenario, surprise } from '../public/fixture.mjs';
++import { solve } from '../public/engine.mjs';
++
++class Element {
++  constructor(tag = 'div') {
++    this.tag = tag;
++    this.children = [];
++    this.listeners = {};
++    this.value = '';
++    this.classList = { toggle() {} };
++    this._text = '';
++  }
++  set textContent(value) { this._text = value; this.children = []; }
++  get textContent() { return this._text + this.children.map(child => child.textContent).join(''); }
++  get lastElementChild() { return this.children.at(-1); }
++  append(...children) { this.children.push(...children); }
++  replaceChildren(...children) { this._text = ''; this.children = children; }
++  setAttribute() {}
++  addEventListener(type, listener) { this.listeners[type] = listener; }
++  dispatch(type) { this.listeners[type]({ target: this, preventDefault() {} }); }
++  scrollIntoView() {}
++}
++
++test('insurance follows scenario changes without changing the current draft', async () => {
++  const ids = ['fields', 'burned', 'ban', 'error', 'scenario', 'headline', 'summary',
++    'surprise', 'reset', 'option-count', 'issues', 'reason', 'lineup', 'alternative',
++    'export', 'insurance-results', 'settings', 'decision'];
++  const elements = Object.fromEntries(ids.map(id => [id, new Element()]));
++  globalThis.document = {
++    getElementById: id => elements[id],
++    createElement: tag => new Element(tag),
++  };
++  globalThis.Option = class extends Element {
++    constructor(label, value) { super('option'); this.textContent = label; this.value = value; }
++  };
++  try {
++    await import('../public/app.mjs');
++    const panel = elements['insurance-results'];
++    const cards = () => panel.children[0].children;
++    assert.equal(cards().length, 5);
++    for (const [i, role] of roles.entries()) {
++      const champion = scenario.preferred[role];
++      const count = solve({ ...scenario, opponentBan: champion }).legalCount;
++      assert.match(cards()[i].textContent, new RegExp(champion + ' banned'));
++      assert.ok(cards()[i].textContent.includes(count.toLocaleString('en-GB') + ' complete lineup'));
++    }
++    assert.equal(elements.ban.value, '');
++    assert.equal(elements.lineup.children[0].lastElementChild.textContent, scenario.preferred.top);
++
++    const initialPanel = panel.textContent;
++    elements.alternative.value = '1';
++    elements.alternative.dispatch('change');
++    assert.equal(panel.textContent, initialPanel);
++    elements.surprise.dispatch('click');
++    assert.equal(elements.ban.value, surprise);
++    assert.match(panel.textContent, /unavailable while a current exclusion is active/);
++    elements.reset.dispatch('click');
++    assert.equal(panel.textContent, initialPanel);
++    assert.equal(elements.ban.value, '');
++
++    const fields = elements.fields.children.map(wrap => wrap.children[1]);
++    fields.forEach((field, i) => { field.value = ['OnlyTop', 'Jungle', 'Mid', 'Bot', 'Support'][i]; });
++    elements.burned.value = '';
++    elements.settings.dispatch('submit');
++    assert.match(cards()[0].textContent, /0 complete lineups remain\. Stranded roles: Top\./);
++    assert.equal(elements.ban.value, '');
++    elements.burned.value = 'OnlyTop';
++    elements.settings.dispatch('submit');
++    assert.match(panel.textContent, /unavailable because the original lineup is invalid/);
++  } finally {
++    delete globalThis.document;
++    delete globalThis.Option;
++  }
++});
+\ No newline at end of file
+diff --git a/test/insurance.test.mjs b/test/insurance.test.mjs
+new file mode 100644
+index 0000000..b66bf33
+--- /dev/null
++++ b/test/insurance.test.mjs
+@@ -0,0 +1,82 @@
++import assert from "node:assert/strict";
++import test from "node:test";
++import { scanBans, solve } from "../public/engine.mjs";
++
++const preferred = { top: "Ornn", jungle: "Vi", mid: "Ahri", bot: "Jinx", support: "Rell" };
++const pools = {
++  top: ["Ornn", "Gnar"],
++  jungle: ["Vi", "Sejuani"],
++  mid: ["Ahri", "Orianna"],
++  bot: ["Jinx", "Xayah"],
++  support: ["Rell", "Nautilus"],
++};
++const base = { pools, preferred, burned: [], opponentBan: null };
++
++test("scans each original pick independently in role order without mutating input", () => {
++  const input = structuredClone(base);
++  const before = structuredClone(input);
++  Object.values(input.pools).forEach(Object.freeze);
++  Object.freeze(input.pools);
++  Object.freeze(input.preferred);
++  Object.freeze(input.burned);
++  Object.freeze(input);
++  assert.deepEqual(scanBans(input), {
++    available: true,
++    reason: null,
++    results: Object.entries(preferred).map(([role, champion]) => ({
++      role, champion, legalCount: 16, blockedRoles: [],
++    })),
++  });
++  assert.deepEqual(input, before);
++});
++
++test("reports zero lineups and all roles stranded by flex contention", () => {
++  const input = {
++    ...base,
++    pools: { top: ["Ornn", "Flex"], jungle: ["Vi", "Flex"], mid: ["Ahri"], bot: ["Jinx"], support: ["Rell"] },
++  };
++  const result = scanBans(input);
++  assert.deepEqual(result.results[2], {
++    role: "mid", champion: "Ahri", legalCount: 0, blockedRoles: ["mid"],
++  });
++  assert.equal(result.results[0].legalCount, 1);
++  assert.deepEqual(result.results[0].blockedRoles, []);
++
++  const contention = {
++    ...base,
++    pools: { top: ["Ornn", "Flex"], jungle: ["Vi", "Flex"], mid: ["Ahri", "Ornn", "Vi"], bot: ["Jinx"], support: ["Rell"] },
++    burned: ["Ornn"],
++    preferred: { ...preferred, top: "Flex", jungle: "Vi" },
++  };
++  assert.deepEqual(scanBans(contention).results[1], {
++    role: "jungle", champion: "Vi", legalCount: 0, blockedRoles: ["top", "jungle"],
++  });
++});
++
++test("does not scan with an active current exclusion or an invalid original", () => {
++  assert.deepEqual(scanBans({ ...base, opponentBan: "Gnar" }), {
++    available: false, reason: "current-exclusion", results: [],
++  });
++  for (const input of [
++    { ...base, burned: ["Ornn"] },
++    { ...base, preferred: { ...preferred, top: "Vi" } },
++    { ...base, preferred: { ...preferred, top: "Missing" } },
++  ]) {
++    assert.deepEqual(scanBans(input), { available: false, reason: "invalid-original", results: [] });
++  }
++});
++
++test("retains solver validation and counts at the maximum pool size", () => {
++  const maxPools = Object.fromEntries(Object.keys(pools).map(role => [
++    role, Array.from({ length: 8 }, (_, i) => `${role}${i}`),
++  ]));
++  const input = {
++    pools: maxPools,
++    preferred: Object.fromEntries(Object.keys(pools).map(role => [role, `${role}0`])),
++    burned: [], opponentBan: null,
++  };
++  assert.deepEqual(scanBans(input).results.map(result => result.legalCount), Array(5).fill(7 * 8 ** 4));
++  assert.throws(() => scanBans({ ...input, opponentBan: "active", burned: null }), /burned must be an array/);
++  assert.throws(() => scanBans({ ...input, pools: { ...maxPools, top: [...maxPools.top, "extra"] } }), /at most 8/);
++  assert.equal(solve(input).legalCount, 8 ** 5);
++});
+\ No newline at end of file

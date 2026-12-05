@@ -5,6 +5,8 @@ const assets = new Map([
   ['/styles.css', ['styles.css', 'text/css']],
   ['/app.mjs', ['app.mjs', 'text/javascript']],
   ['/fixture.mjs', ['fixture.mjs', 'text/javascript']],
+  ['/series-plan.mjs', ['series-plan.mjs', 'text/javascript']],
+  ['/series-ui.mjs', ['series-ui.mjs', 'text/javascript']],
   ['/engine.mjs', ['engine.mjs', 'text/javascript']],
   ['/practice-budget.mjs', ['practice-budget.mjs', 'text/javascript']],
   ['/drill-file.mjs', ['drill-file.mjs', 'text/javascript']],
