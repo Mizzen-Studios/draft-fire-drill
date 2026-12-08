@@ -123,3 +123,9 @@ summary.ban-row strong::before{content:"› ";color:var(--blue)}
 #series-input-source{overflow-wrap:anywhere}
 .series-responses{min-inline-size:0;border:1px solid var(--line);margin-block:12px}
 #series-responses{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px}
+
+.match-playbook label { display: block; margin: .6rem 0; }
+.match-playbook select, .match-playbook input { display: block; width: 100%; max-width: 40rem; margin-top: .2rem; }
+.match-playbook label[hidden] { display: none; }
+.match-swap{border:1px solid var(--line);border-radius:6px;margin:8px 0;padding:6px 10px;min-inline-size:0}
+.match-swap input{max-width:20rem}

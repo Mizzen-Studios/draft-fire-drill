@@ -73,7 +73,7 @@ function compareDeclared({ next, plans, opponentPicks, cases }, minPlans = 1) {
       const result = solve({ pools, preferred, opponentBan: null, burned: [...carried, ...names] });
       return {
         label, priority, legalCount: result.legalCount,
-        lineup: result.options[0]?.lineup ?? null, blockedRoles: result.blockedRoles,
+        lineup: result.options[0]?.lineup ?? null, blockedRoles: result.blockedRoles, bottlenecks: result.bottlenecks ?? [],
       };
     });
     return { ...plan, rows, covered: rows.filter(row => row.legalCount > 0).length };
@@ -134,7 +134,7 @@ export function stressSeries({next, plans, branches, cases, candidates, slots}) 
   const evaluate = next => alternatives.map((plan,i)=>applicable[i].map(branch=>{
     try {
       const [tested]=compareDeclared({next,plans:[plan],opponentPicks:branch.picks,cases});
-      return {...branch,...tested, label:branch.label};
+      return {...branch,...tested, label:branch.label, opponentPicks:branch.picks};
     } catch(e) { throw Error(branch.label + ': ' + e.message); }
   }));
   const baseline=evaluate(next);
@@ -213,4 +213,15 @@ export function findBreakingSwaps({next, plan, opponentPicks, cases, swaps}) {
     const [trial]=compareDeclared({...input,opponentPicks:picks});
     return {out,incoming,picks,breaks:trial.rows.filter((row,i)=>row.priority && baseline.rows[i].lineup && !row.lineup)};
   });
+}
+
+// Resolve an observed roster with the already-committed practice bundle.
+export function observedPlaybook(request, option, opponentPicks) {
+  const pools = Object.fromEntries(roles.map(role => [role, [
+    ...request.next.pools[role], ...option.bundle.filter(pair => pair.role === role).map(pair => pair.name),
+  ]]));
+  return compareDeclared({
+    next: {...request.next, pools}, plans: [{label: option.label, picks: option.picks}],
+    opponentPicks, cases: request.cases,
+  }, 1)[0];
 }

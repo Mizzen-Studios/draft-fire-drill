@@ -8,9 +8,9 @@ function isName(value) {
 
 // Report the roles in minimal groups that have fewer distinct legal champions
 // than slots (Hall's condition). Empty pools are singleton groups.
-function findBlockedRoles(candidates) {
+function findBottlenecks(candidates) {
   const minimalGroups = [];
-  let blocked = 0;
+  const bottlenecks = [];
   for (let mask = 1; mask < (1 << ROLES.length); mask++) {
     if (minimalGroups.some(group => (mask & group) === group)) continue;
     const champions = new Set();
@@ -22,10 +22,10 @@ function findBlockedRoles(candidates) {
     }
     if (champions.size < slots) {
       minimalGroups.push(mask);
-      blocked |= mask;
+      bottlenecks.push({roles: ROLES.filter((_, i) => mask & (1 << i)), champions: [...champions]});
     }
   }
-  return ROLES.filter((_, i) => blocked & (1 << i));
+  return bottlenecks;
 }
 
 /**
@@ -81,9 +81,10 @@ export function solve({ pools, burned, opponentBan, preferred }) {
     }
   }
 
-  const blockedRoles = findBlockedRoles(candidates);
+  const bottlenecks = findBottlenecks(candidates);
+  const blockedRoles = ROLES.filter(role => bottlenecks.some(group => group.roles.includes(role)));
   const options = [];
-  if (blockedRoles.length) return { preferredIssues, options, blockedRoles, legalCount: 0 };
+  if (blockedRoles.length) return { preferredIssues, options, blockedRoles, bottlenecks, legalCount: 0 };
 
   let legalCount = 0;
   const used = new Set();
