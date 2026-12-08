@@ -289,6 +289,23 @@ const {once} = require('node:events');
     }
     assert.deepEqual(errors,[]);
     assert.deepEqual(external,[]);
+    const finalPage=await browser.newPage({viewport:{width:360,height:800},acceptDownloads:true});
+    await finalPage.goto(url);
+    await finalPage.getByRole('button',{name:'Try the Game 5 flex trap'}).click();
+    const check=finalPage.getByText('Gragas: strands the draft',{exact:true});
+    await check.waitFor();
+    assert.equal(await finalPage.getByLabel('Top lock').getByRole('option',{name:'Gwen · unavailable'}).evaluate(o=>o.disabled),true);
+    await finalPage.getByText('Kennen: preserves a full lineup',{exact:true}).waitFor();
+    const gateFile=finalPage.waitForEvent('download');
+    await finalPage.getByRole('button',{name:'Download next-pick check'}).click();
+    const gateText=await readFile(await (await gateFile).path(),'utf8');
+    assert.match(gateText,/Current exclusions: Gwen/);
+    assert.match(gateText,/Top: Kennen · Jungle: Gragas/);
+    await finalPage.getByLabel('Support lock').selectOption('Neeko');
+    assert.equal(await finalPage.getByRole('button',{name:'Download next-pick check'}).isDisabled(),true);
+    await finalPage.getByRole('button',{name:'Check next picks'}).click();
+    await finalPage.getByRole('region',{name:'Match-day playbook'}).getByText(/Top: Kennen · Jungle: Gragas.*Support: Neeko/).waitFor();
+    assert.equal(await finalPage.evaluate(()=>document.documentElement.scrollWidth),360);
     console.log('PASS: local boot, surprise, ranked alternative, real download, reset, case-normalized exclusion, invalid input, no-fit, four viewport widths, no browser errors or external requests.');
   } finally { await browser?.close(); server.kill(); }
 })().catch(err => { console.error(err); process.exitCode=1; });

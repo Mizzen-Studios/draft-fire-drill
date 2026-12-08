@@ -165,3 +165,40 @@ test('robust series finds the smallest bundle that survives the unexpected oppon
   input.branches[1].picks[0]='sett';
   assert.throws(()=>stressSeries(input), /Kennen: Keep Gragas: both teams cannot pick Sett/i);
 });
+
+test('actual exclusions, rehearsal and fixed picks stay separate from the modeled threat; next-pick counts match exhaustive enumeration', async () => {
+  const {checkNextPick}=await import('../public/series-plan.mjs');
+  const request=structuredClone(fixture);
+  request.next.pools.top=['Gwen','Gragas'];
+  const option={...request.plans[1],picks:['Sett','Vi','Azir','Caitlyn','Leona'],bundle:[{role:'top',name:'Kennen'}]};
+  function enumerate(pools, unavailable, assigned) {
+    const roles=Object.keys(pools);
+    function recurse(i,used) {
+      if(i===roles.length) return 1;
+      const r=roles[i];
+      return (assigned[r]?[assigned[r]]:pools[r]).filter(c=>!used.includes(c))
+        .reduce((sum,c)=>sum+recurse(i+1,[...used,c]),0);
+    }
+    return recurse(0,unavailable);
+  }
+  const pools={...request.next.pools,top:['Gwen','Gragas','Kennen']};
+  for(const input of [
+    {excluded:['gwen'],locked:{mid:'Viktor'},role:'top'},
+    {excluded:['Braum'],locked:{support:'Rakan'},role:'jungle'},
+  ]) {
+    const result=checkNextPick(request,option,request.opponentPicks,input);
+    const unavailable=[...request.next.burned,...option.picks,...request.opponentPicks,...input.excluded.map(n=>n==='gwen'?'Gwen':n)];
+    const locked=input.locked;
+    assert.equal(result.baseline.count,enumerate(pools,unavailable,locked));
+    for(const row of result.picks) {
+      assert.equal(row.count,enumerate(pools,unavailable,{...locked,[input.role]:row.champion}));
+      if(row.lineup) assert.equal(row.lineup[input.role],row.champion);
+    }
+  }
+  const state=checkNextPick(request,option,request.opponentPicks,{excluded:['Gwen'],locked:{},role:'top'});
+  assert.deepEqual(state.picks.map(p=>[p.champion,p.count]),[['Kennen',4],['Gragas',0]]);
+  assert.deepEqual(state.picks[1].bottlenecks,[{roles:['top','jungle'],champions:['Gragas']}]);
+  assert.throws(()=>checkNextPick(request,option,request.opponentPicks,{excluded:['ASHE'],locked:{},role:'top'}),/earlier pick/);
+  assert.throws(()=>checkNextPick(request,option,request.opponentPicks,{excluded:[],locked:{top:'Gwen'},role:'top'}),/already locked/);
+  assert.throws(()=>checkNextPick(request,option,request.opponentPicks,{excluded:[],locked:{mid:'Gwen'},role:'top'}),/not in/);
+});

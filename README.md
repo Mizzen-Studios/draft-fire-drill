@@ -12,10 +12,11 @@
 
 **Architecture:** static browser app and deterministic five-role solver, served locally by a Node standard-library server. The solver drops unavailable picks, requires distinct champions across roles, then orders complete assignments by changes from the original and entered comfort rank. The no-fit state localizes role contention. The app does not send inputs anywhere. Optional hosted judge demo would serve only `public/`.
 
-**Limits:** synthetic best-of-five practice fixture, not Cloud9 match data. Prior picks from both sides carry over; previous ordinary bans do not. A single current exclusion represents the current incident. No live draft order, prediction, patch eligibility check, Riot API or GRID dependency. Coach-provided pools are assumptions, not recommendations.
+**Limits:** synthetic best-of-five practice fixture, not Cloud9 match data. Prior picks from both sides carry over; previous ordinary bans do not. The standalone Draft Insurance drill models one current exclusion; the Match-Day next-pick check accepts multiple bans and opposing picks. No live draft order, prediction, patch eligibility check, Riot API or GRID dependency. Coach-provided pools are assumptions, not recommendations.
 
 **JetBrains:** JetBrains Junie CLI implemented the Draft Insurance feature. See the [workflow case study and verification](AI_SHOWCASE.md).
 
+Private working material: [submission package](docs/submission/README.md) · [research](RULES.md) · [decision](PANEL.md).
 
 ### Backup rehearsal
 
@@ -27,6 +28,7 @@ Use **Save drill JSON** and **Open drill JSON** to carry the same assumptions to
 
 **Series Planner:** Compare two already-legal Game 4 lineups under common opponent picks and identical Game 5 exclusions, with and without a selected practice investment. Both teams’ Game 4 picks lock for Game 5. The authored example covers 0/2 cases with the original plan, 1/2 with either change alone, and 2/2 with both. Save exact setups and export five-role proofs. Does not model draft order or opponent probabilities.
 **Match-day playbook:** Lock the Game 4 plan and actual rehearsal choices. Select a known opponent lineup, replace one pick, or enter all five. For the selected Game 5 scenario, download the exact five-role fallback or the roles competing for the same champions. The practice comparison stays unchanged.
+**Game 5 next-pick check:** Enter current bans and opponent picks, pin your already-assigned champions, and compare every available pick for one role. The flex-trap example shows Gragas Top stranding Jungle while Kennen Top preserves a full lineup. Download the actual inputs and exact witnesses. It checks pool feasibility; it does not rank champion strength or sync with the game.
 
 Open **Edit plans and threats** to start from the example. Mark a threat with `!` to put it ahead of total coverage. The planner ranks only the alternatives you've entered, preferring no slot if it matches coverage. Expand an option to inspect each exact fallback. Series JSON restores editable plans, threats and the original Game 5 inputs; use **Use applied drill pools** to switch to a different roster. The example includes only relevant earlier locks, not a complete series record.
 
