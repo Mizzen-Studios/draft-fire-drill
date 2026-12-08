@@ -1,4 +1,5 @@
-import { compareInvestment, stressSeries, contingencyPlans, findBreakingSwaps, observedPlaybook } from './series-plan.mjs';
+import { normalizer } from './drill-file.mjs';
+import { compareInvestment, stressSeries, contingencyPlans, findBreakingSwaps, observedPlaybook, checkNextPick } from './series-plan.mjs';
 import { roles, budgetExample as scenario } from './fixture.mjs';
 
 const el = id => document.getElementById(id);
@@ -61,6 +62,7 @@ const stressExample = {
   cases:example.cases.map(c=>({...c, priority:true})),
   investment:null,
 };
+const flexExample={...stressExample,next:{...stressExample.next,pools:{...stressExample.next.pools,top:['Gwen','Gragas','Kennen']}},extraBranches:[]};
 const shortlist = input => roles.flatMap(role => (Array.isArray(input.bench?.[role]) ?
   input.bench[role].filter(name=>typeof name==='string' && !input.burned.includes(name) && !input.pools[role].includes(name) && input.pools[role].length<8) : []).map(name=>({role,name})));
 function renderSwaps(request, plan, bundle, add, report, source) {
@@ -131,11 +133,83 @@ function renderPlaybook(request, options, title, add, source) {
   swap.className='match-swap';
   const applySwap=add('button','Check one replacement',swap); applySwap.type='button';
   const result=add('div','',panel); result.setAttribute('aria-live','polite');
+  const preflight=add('details','',panel);
+  preflight.className='next-pick-check';
+  preflight.hidden=true;
+  add('summary','Game 5: check the next pick',preflight);
+  add('p','Use observed Game 5 bans and opponent picks, not the modeled situation above. Keep our assigned picks fixed. This checks lineup feasibility, not draft order or pick strength.',preflight);
+  const denied=add('input','',add('label','Current bans and opponent picks (comma-separated) ',preflight));
+  denied.maxLength=750;
+  function gameField(label,values,parent) {
+    const field=add('select','',add('label',label+' ',parent));
+    field.append(...values.map(([value,text])=>new Option(text,value)));
+    return field;
+  }
+  const assignments=add('fieldset','',preflight);
+  add('legend','Our locked Game 5 picks',assignments);
+  const locked=Object.fromEntries(roles.map(r=>[r,gameField(roleName(r)+' lock',[['','Not locked']],assignments)]));
+  const nextRole=gameField('Role to check',roles.map(r=>[r,roleName(r)]),preflight);
+  const check=add('button','Check next picks',preflight); check.type='button';
+  const gate=add('div','',preflight); gate.setAttribute('aria-live','polite');
+  const gateSave=add('button','Download next-pick check',preflight);
+  gateSave.type='button'; gateSave.disabled=true;
+  let gateCard='', currentRoster=null;
+  const clearGate=()=>{gate.replaceChildren();gateCard='';gateSave.disabled=true;};
+  gateSave.onclick=()=>{if(gateCard)download(gateCard,'draft-fire-drill-next-pick.txt','text/plain');};
+  check.onclick=()=>{
+    clearGate();
+    try {
+      const option=options[Number(choice.value)];
+      const excluded=denied.value.trim()?denied.value.split(',').map(v=>v.trim()):[];
+      const locks=Object.fromEntries(roles.filter(r=>locked[r].value).map(r=>[r,locked[r].value]));
+      const {baseline,picks}=checkNextPick(request,option,currentRoster,{excluded,locked:locks,role:nextRole.value});
+      add('h4',baseline.count?'A full lineup is still possible':'No full lineup before the next pick',gate);
+      add('p',source==='synthetic'?'Synthetic drill · not live synced':'Manually entered · not live synced',gate);
+      const groups=items=>items.map(g=>g.roles.map(roleName).join(' + ')+' share '+(g.champions.join(', ')||'no eligible champions')).join('; ');
+      if(!baseline.count) add('p',groups(baseline.bottlenecks),gate);
+      if(!picks.length) add('p','No available champion in this role’s committed pool.',gate);
+      const list=add('ul','',gate);
+      const proof=pick=>pick.lineup?roles.map(r=>roleName(r)+': '+pick.lineup[r]).join(' · '):groups(pick.bottlenecks);
+      const verdict=pick=>pick.champion+': '+(pick.count?'preserves a full lineup':baseline.count?'strands the draft':'does not restore a full lineup');
+      gateCard=['Draft Fire Drill — Game 5 next-pick check',source==='synthetic'?'Synthetic practice example':'Manually entered, not live synced',
+        title(option),'Our Game 4 picks: '+option.picks.join(', '),'Opponent Game 4 picks: '+currentRoster.join(', '),
+        'Earlier locks: '+(request.next.burned.join(', ')||'none'),'Current exclusions: '+(excluded.join(', ')||'none'),
+        'Pools before practice: '+roles.map(r=>roleName(r)+': '+request.next.pools[r].join(', ')).join('; '),
+        'Our locked picks: '+(Object.entries(locks).map(([r,n])=>roleName(r)+': '+n).join(', ')||'none'),
+        'Role checked: '+roleName(nextRole.value),'Baseline completions: '+baseline.count,
+        ...picks.flatMap(p=>[verdict(p),proof(p)]),'Checks entered pools and locks; no draft order or win prediction.'].join('\n');
+      gateSave.disabled=false;
+      for(const pick of picks) {
+        const item=add('li','',list);
+        add('strong',verdict(pick),item);
+        add('div',proof(pick),item);
+      }
+    } catch(error) { add('p',error.message,gate); }
+  };
+  function markUnavailable() {
+    if(!currentRoster) return;
+    const spelling=normalizer();
+    const canonical=value=>{try{return spelling(value.trim());}catch{return null;}};
+    const option=options[Number(choice.value)];
+    const unavailable=new Set([...request.next.burned,...option.picks,...currentRoster,...denied.value.split(',')].map(canonical));
+    for(const [role,field] of Object.entries(locked)) {
+      const assigned=Object.entries(locked).filter(([r])=>r!==role).map(([,f])=>canonical(f.value));
+      for(const item of field.options) {
+        if(!item.value) continue;
+        const champion=canonical(item.value);
+        const blocked=unavailable.has(champion)||assigned.includes(champion);
+        item.textContent=item.value+(blocked?' · unavailable':'');
+        item.disabled=blocked&&!item.selected;
+      }
+    }
+  }
+  for(const control of [denied,nextRole,...Object.values(locked)]) control.addEventListener('input',()=>{clearGate();markUnavailable();});
   const save=add('button','Download this playbook card',panel);
   save.type='button';
   let card='';
   function update() {
     result.replaceChildren(); card=''; save.disabled=true;
+    preflight.hidden=true; currentRoster=null; clearGate();
     field.hidden=branch.value!=='new';
     swap.hidden=!choice.value || !branch.value || branch.value==='new';
     if (choice.value==='' || branch.value==='') return;
@@ -157,11 +231,15 @@ function renderPlaybook(request, options, title, add, source) {
       card=['Draft Fire Drill — Match-day playbook',source==='synthetic'?'Synthetic practice example':source==='saved'?'Saved setup; confirm provenance':'Coach-entered assumptions', title(option),'Our Game 4 picks: '+option.picks.join(', '),
         'Opponent Game 4 picks: '+picks.join(', '),'Earlier locks: '+request.next.burned.join(', '),'Game 5 pools before practice: '+roles.map(r=>roleName(r)+': '+request.next.pools[r].join(', ')).join('; '),'Game 5 situation: '+row.label+'; additional exclusions: '+denied,status,...proof,
         'Checks entered role pools and locks; does not simulate live Game 5 pick order.'].join('\n');
+      currentRoster=picks; preflight.hidden=false; markUnavailable();
       save.disabled=false;
     } catch(error) { add('p',error.message,result); }
   }
   choice.addEventListener('change',()=>{
     const option=choice.value===''?null:options[Number(choice.value)];
+    denied.value=''; nextRole.value=roles[0];
+    for(const r of roles) locked[r].replaceChildren(new Option('Not locked',''),...([...request.next.pools[r],
+      ...(option?.bundle.filter(p=>p.role===r).map(p=>p.name)??[])]).map(n=>new Option(n,n)));
     branch.replaceChildren(new Option('Select an opponent response',''),...(option?.results.map((b,i)=>new Option(b.label,i))??[]),...(option?[new Option('Different opponent lineup','new')]:[]));
     roster.value='';update();
   });
@@ -410,6 +488,26 @@ function loadExample() {
 el('series-example').addEventListener('click',loadExample);
 el('series-stress-example').addEventListener('click',()=>{
   if (show(stressExample,'synthetic')) fillEditor(stressExample,'synthetic');
+});
+el('series-flex-example').addEventListener('click',()=>{
+  if (show(flexExample,'synthetic')) {
+    fillEditor(flexExample,'synthetic');
+    const panel=region.querySelector('.match-playbook');
+    const [plan,opponent]=panel.querySelectorAll('select');
+    plan.value='1';
+    plan.dispatchEvent(new Event('change'));
+    opponent.selectedIndex=1;
+    opponent.dispatchEvent(new Event('change'));
+    const detail=panel.querySelector('details');
+    detail.open=true;
+    const exclusion=detail.querySelector('input');
+    exclusion.value='Gwen';
+    exclusion.dispatchEvent(new Event('input'));
+    detail.querySelector('button').click();
+    const verdict=detail.querySelector('h4');
+    verdict.tabIndex=-1;
+    verdict.focus();
+  }
 });
 el('series-discover-example').addEventListener('click',()=>{
   const discovery={...example,next:stressExample.next,cases:stressExample.cases,swaps:[

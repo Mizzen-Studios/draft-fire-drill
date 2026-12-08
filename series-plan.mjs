@@ -225,3 +225,36 @@ export function observedPlaybook(request, option, opponentPicks) {
     opponentPicks, cases: request.cases,
   }, 1)[0];
 }
+
+/** Check every available candidate for one role against actual partial draft
+ * inputs. The resulting witnesses are feasibility proofs, not pick ratings. */
+export function checkNextPick(request, option, opponentPicks, { excluded, locked, role }) {
+  observedPlaybook({...request,cases:[{label:'Validate carried picks',names:[]}]},option,opponentPicks);
+  if (!roles.includes(role)) throw Error('Choose a role to check.');
+  const name=normalizer();
+  const pools=Object.fromEntries(roles.map(r=>[r,[...request.next.pools[r],
+    ...option.bundle.filter(p=>p.role===r).map(p=>p.name)].map(name)]));
+  const preferred=Object.fromEntries(roles.map(r=>[r,name(request.next.preferred[r])]));
+  const carried=[...request.next.burned,...option.picks,...opponentPicks].map(name);
+  const current=bounded(excluded,0,15,'Current bans and opponent picks').map(name);
+  const burned=[...carried,...current];
+  if(new Set(burned).size!==burned.length) throw Error('Current exclusions repeat a champion or include an earlier pick.');
+  const assigned={};
+  for(const [r,value] of Object.entries(locked)) {
+    if(!roles.includes(r)) throw Error('Unrecognized locked role.');
+    const champion=name(value);
+    if(!pools[r].includes(champion)) throw Error(champion+' is not in the committed '+r+' pool.');
+    if(burned.includes(champion)||Object.values(assigned).includes(champion)) throw Error(champion+' is unavailable for '+r+'.');
+    assigned[r]=champion;
+  }
+  if(assigned[role]) throw Error('Choose a role that is not already locked.');
+  function evaluate(fixed) {
+    const constrained=Object.fromEntries(roles.map(r=>[r,fixed[r]?[fixed[r]]:pools[r]]));
+    const result=solve({pools:constrained, preferred, opponentBan:null,burned});
+    return {count:result.legalCount,lineup:result.options[0]?.lineup??null,bottlenecks:result.bottlenecks??[]};
+  }
+  return { baseline:evaluate(assigned), picks:pools[role]
+    .filter(champion=>!burned.includes(champion)&&!Object.values(assigned).includes(champion))
+    .map(champion=>({champion,...evaluate({...assigned,[role]:champion})}))
+    .sort((a,b)=>Number(b.count>0)-Number(a.count>0)) };
+}

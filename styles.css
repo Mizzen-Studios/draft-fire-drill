@@ -129,3 +129,7 @@ summary.ban-row strong::before{content:"› ";color:var(--blue)}
 .match-playbook label[hidden] { display: none; }
 .match-swap{border:1px solid var(--line);border-radius:6px;margin:8px 0;padding:6px 10px;min-inline-size:0}
 .match-swap input{max-width:20rem}
+.next-pick-check{margin-block:14px;border:1px solid var(--line);border-radius:8px;padding:9px 12px}
+.next-pick-check summary{font-weight:750;cursor:pointer}
+.next-pick-check fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:6px;border:0;padding:6px 0;min-inline-size:0}
+.next-pick-check li+li{margin-top:8px}
