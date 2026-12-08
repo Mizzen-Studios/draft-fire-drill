@@ -127,3 +127,13 @@ test("matches an exhaustive Cartesian-product oracle across seeded overlap cases
     assert.equal(actual.blockedRoles.length > 0, legal.length === 0, `case ${i}`);
   }
 });
+
+test('certifies a shared-role bottleneck and verifies a minimal roster repair', () => {
+  const shared = {...pools, jungle:['Gragas','Vi'], mid:['Gragas','Aurora']};
+  const request = {pools:shared, preferred, burned:['Vi','Aurora'], opponentBan:null};
+  const result = solve(request);
+  assert.deepEqual(result.bottlenecks, [{roles:['jungle','mid'], champions:['Gragas']}]);
+  const repair = solve({...request,pools:{...shared,mid:[...shared.mid,'Viktor']}});
+  assert.equal(repair.options[0].lineup.jungle,'Gragas');
+  assert.equal(repair.options[0].lineup.mid,'Viktor');
+});

@@ -1,4 +1,4 @@
-import { compareInvestment, stressSeries, contingencyPlans, findBreakingSwaps } from './series-plan.mjs';
+import { compareInvestment, stressSeries, contingencyPlans, findBreakingSwaps, observedPlaybook } from './series-plan.mjs';
 import { roles, budgetExample as scenario } from './fixture.mjs';
 
 const el = id => document.getElementById(id);
@@ -107,6 +107,87 @@ function renderSwaps(request, plan, bundle, add, report, source) {
     }
   }
 }
+function renderPlaybook(request, options, title, add, source) {
+  const panel=add('section',''); panel.className='series-decision match-playbook';
+  panel.setAttribute('aria-label','Match-day playbook');
+  add('h3','Match-day playbook',panel);
+  add('p','Lock the Game 4 plan and rehearsals you actually used. Check an observed lineup without changing either.',panel);
+  function select(label, entries) {
+    const field=add('label',label+' ',panel);
+    const control=add('select','',field);
+    control.append(...entries.map(([value,text])=>new Option(text,value)));
+    return control;
+  }
+  const choice=select('Committed plan and practice',[['','Choose what you used'],...options.map((o,i)=>[i,title(o)])]);
+  const branch=select('Observed opponent lineup',[['','Select an opponent response']]);
+  const threat=select('Game 5 situation',request.cases.map((c,i)=>[i,c.label]));
+  const field=add('label','Enter five opponent picks, separated by commas ',panel);
+  const roster=add('input','',field); roster.maxLength=260; field.hidden=true;
+  const swap=add('fieldset','',panel);
+  add('legend','Update one pick from a known lineup',swap);
+  const outgoing=add('select','',add('label','Replace opponent pick ',swap));
+  const replacement=add('input','',add('label','With champion ',swap));
+  replacement.maxLength=44;
+  swap.className='match-swap';
+  const applySwap=add('button','Check one replacement',swap); applySwap.type='button';
+  const result=add('div','',panel); result.setAttribute('aria-live','polite');
+  const save=add('button','Download this playbook card',panel);
+  save.type='button';
+  let card='';
+  function update() {
+    result.replaceChildren(); card=''; save.disabled=true;
+    field.hidden=branch.value!=='new';
+    swap.hidden=!choice.value || !branch.value || branch.value==='new';
+    if (choice.value==='' || branch.value==='') return;
+    const option=options[Number(choice.value)];
+    const declared=option.results[Number(branch.value)];
+    const raw=declared?.opponentPicks ?? request.opponentPicks;
+    const picks=branch.value==='new'?roster.value.split(',').map(s=>s.trim()):raw;
+    if (branch.value==='new' && (picks.length!==5 || picks.some(p=>!p))) {
+      add('p','Enter all five picks. No roster has been evaluated yet.',result);return;
+    }
+    try {
+      const row=(declared ?? observedPlaybook(request,option,picks)).rows[Number(threat.value)];
+      const status=row.lineup?'Legal fallback found':'No legal fallback in the entered pools';
+      const proof=row.lineup?roles.map(r=>roleName(r)+': '+row.lineup[r]):row.bottlenecks.map(group=>group.roles.map(roleName).join(' + ')+': '+group.champions.length+' eligible champion'+(group.champions.length===1?'':'s')+' for '+group.roles.length+' role'+(group.roles.length===1?'':'s')+(group.champions.length?' ('+group.champions.join(', ')+')':'.'));
+      add('h4',status,result);
+      const list=add('ul','',result);for(const line of proof)add('li',line,list);
+      if(branch.value==='new') add('p','New roster checked separately. The practice comparison has not changed.',result);
+      const denied=request.cases[Number(threat.value)].names.join(', ')||'none';
+      card=['Draft Fire Drill — Match-day playbook',source==='synthetic'?'Synthetic practice example':source==='saved'?'Saved setup; confirm provenance':'Coach-entered assumptions', title(option),'Our Game 4 picks: '+option.picks.join(', '),
+        'Opponent Game 4 picks: '+picks.join(', '),'Earlier locks: '+request.next.burned.join(', '),'Game 5 pools before practice: '+roles.map(r=>roleName(r)+': '+request.next.pools[r].join(', ')).join('; '),'Game 5 situation: '+row.label+'; additional exclusions: '+denied,status,...proof,
+        'Checks entered role pools and locks; does not simulate live Game 5 pick order.'].join('\n');
+      save.disabled=false;
+    } catch(error) { add('p',error.message,result); }
+  }
+  choice.addEventListener('change',()=>{
+    const option=choice.value===''?null:options[Number(choice.value)];
+    branch.replaceChildren(new Option('Select an opponent response',''),...(option?.results.map((b,i)=>new Option(b.label,i))??[]),...(option?[new Option('Different opponent lineup','new')]:[]));
+    roster.value='';update();
+  });
+  branch.addEventListener('change',()=>{
+    const basis=options[Number(choice.value)]?.results[Number(branch.value)];
+    outgoing.replaceChildren(...(basis?.opponentPicks ?? request.opponentPicks).map((name,i)=>new Option(name,i)));
+    replacement.value='';
+    update();
+  });
+  threat.addEventListener('change',update);
+  applySwap.addEventListener('click',()=>{
+    if (!replacement.value.trim()) { replacement.focus(); return; }
+    const basis=options[Number(choice.value)].results[Number(branch.value)];
+    const picks=[...(basis.opponentPicks ?? request.opponentPicks)];
+    picks[Number(outgoing.value)]=replacement.value.trim();
+    // Route both entry modes through the same full-roster validation.
+    roster.value=picks.join(', ');
+    branch.value='new';
+    update();
+    roster.focus();
+  });
+  roster.addEventListener('input',update);
+  save.addEventListener('click',()=>{if(card)download(card,'draft-fire-drill-playbook.txt','text/plain');});
+  update();
+}
+
 function renderStress(request, add, source) {
   const branches=[{label:'Baseline opponent',picks:request.opponentPicks},...request.extraBranches];
   const candidates=shortlist(request.next);
@@ -133,6 +214,7 @@ function renderStress(request, add, source) {
   }
   add('p','Tests each plan against its assigned responses only. Unequal scenario sets are not equally strong evidence.',panel);
   add('p','Synthetic or coach-authored assumptions, not opponent probabilities or a Game 4 strength rating.',panel);
+  renderPlaybook(request,options,title,add,source);
   const grid=add('div',''); grid.className='series-grid';
   const shown=new Set(best);
   // Keep the strongest alternative at each lower budget visible as a counterfactual.
@@ -258,6 +340,8 @@ function show(request, source) {
         text.push(summary, ...(proof ? [proof] : []));
       }
     }
+    renderPlaybook(request,plans.map(plan=>({...plan,bundle:plan.investment?[plan.investment]:[],
+      results:[{label:'Baseline opponent',opponentPicks:request.opponentPicks,rows:plan.rows}]})),title,add,source);
     renderSwaps(request,{label:winner.label,picks:winner.picks},winner.investment?[winner.investment]:[],add,text,source);
     }
     const save=add('button','Save series setup JSON');
